@@ -53,6 +53,16 @@ def test_no_duplicates_across_restart_but_price_drop_is_reported(tmp_path):
     assert make_bot([item(buy_now=Decimal(400))], out.append, db).run_once() == 1
 
 
+def test_price_returning_to_earlier_value_is_reported_again():
+    listings, out = [], []
+    bot = make_bot(listings, out.append)
+    counts = []
+    for price in (450, 400, 400, 450, 400):
+        listings[:] = [item(buy_now=Decimal(price))]
+        counts.append(bot.run_once())
+    assert counts == [1, 1, 0, 1, 1]
+
+
 def test_failed_delivery_is_retried():
     def broken(text):
         raise TelegramError("x")

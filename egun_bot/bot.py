@@ -57,10 +57,10 @@ class Bot:
         now = self.clock()
         for listing in listings:
             for reason in matches(listing, search, now):
-                # Sofortkauf: Preissenkung löst eine neue Meldung aus.
+                # Sofortkauf: Neue Meldung, wenn der Preis vom zuletzt gemeldeten abweicht.
                 # Auktion: nur eine Meldung, nicht eine je Gebot.
                 price = str(listing.buy_now) if reason == BUY_NOW else ""
-                if self.store.was_sent(search.name, listing.item_id, reason, price):
+                if self.store.was_last_sent(search.name, listing.item_id, reason, price):
                     continue
                 try:
                     self.send(format_message(search, listing, reason))
