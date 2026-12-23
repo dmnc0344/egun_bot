@@ -24,14 +24,26 @@ Versandkosten sind in den Preisen nicht enthalten.
    "verkauft" kennzeichnet oder was mit mindestens einem Gebot geendet hat. Verkäufe über Preisvorschlag
    zählen nicht, weil der tatsächliche Preis nicht sichtbar ist.
 2. Ein Sprachmodell (Claude) liest aus jedem Titel, ob das Angebot zu deiner Beschreibung `wanted` passt,
-   welches Modell es ist, ob es neu oder gebraucht ist und ob Zubehör dabei ist. Es erhält nur Titel und
-   Zustandsangabe, keine Preise. Jeder Titel wird nur einmal eingeordnet.
+   welches Modell es ist, ob es neu oder gebraucht ist und ob Zubehör dabei ist. Jeder Titel wird nur einmal
+   eingeordnet. Den Preisvergleich rechnet immer der Code, nicht das Sprachmodell.
 3. Der übliche Preis ist der Median der Verkäufe desselben Modells aus den letzten 365 Tagen. Gebrauchtes wird
    nie mit Neupreisen verglichen, Angebote mit Zubehör fließen nicht in den üblichen Preis ein.
-4. Gibt es weniger als `min_sales` Verkäufe, dienen die Preisforderungen anderer Angebote als Ersatz. Die Meldung
-   sagt das ausdrücklich, denn solche Preise liegen oft zu hoch. Reicht auch das nicht, gibt es keine Meldung.
-5. Gemeldet wird, was mindestens `discount_percent` Prozent darunter liegt: Sofortkauf sofort, Auktionen kurz vor
-   Schluss.
+4. Gibt es weniger als `min_sales` Verkäufe, zählen zusätzlich die Preisforderungen anderer Angebote. Die
+   Meldung sagt das ausdrücklich, denn solche Preise liegen oft zu hoch. Reicht auch das nicht, gibt es keine Meldung.
+5. Als Schnäppchen gilt, was mindestens `discount_percent` Prozent unter dem üblichen Preis liegt und zugleich
+   billiger ist als mindestens drei Viertel der Vergleichsangebote. Die zweite Bedingung verhindert Fehlalarme bei
+   stark streuenden Preisen.
+6. Vor der Meldung liest das Sprachmodell die Artikelbeschreibung. Defektes und Unpassendes wird aussortiert, erkannte
+   Nachteile stehen in der Meldung. Stellt sich ein Angebot als gebraucht heraus, wird es neu bewertet.
+7. Sofortkauf-Angebote werden sofort gemeldet. Auktionen werden bis zu zweimal gemeldet: ab `ending_within_minutes`
+   vor dem Ende und noch einmal kurz vor Schluss (zweimal `interval_minutes`). Die Meldung nennt das Gebot, bis zu dem
+   sich der Kauf lohnt.
+
+Unter jeder Meldung steht der Knopf "Modell ausblenden". Der Bot meldet dieses Modell dann nicht mehr, bis du es über
+"Rückgängig" wieder einblendest.
+
+An das Sprachmodell gehen Titel, Zustand, Versandangaben und Beschreibung öffentlicher Angebote, nicht aber der
+Verkäufername aus dem Verkäuferfeld. Steht ein Name oder eine Telefonnummer in der Beschreibung, wird sie mitgesendet.
 
 Eine Übersicht aller Modelle mit üblichen Preisen, nützlich zur Entscheidungsfindung:
 

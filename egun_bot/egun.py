@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from .models import Listing, Market, Search
+from .models import Details, Listing, Market, Search
 
 log = logging.getLogger("egun_bot")
 
@@ -56,6 +56,9 @@ class EgunClient:
     def ended(self, market: Market) -> Iterator[list[Listing]]:
         """Beendete Angebote seitenweise, die neuesten zuerst."""
         return self._pages(market.name, _params(market.query, asdes="desc", status="ended"))
+
+    def details(self, item_id: str) -> Details:
+        return parse_details(self._get(f"{BASE_URL}/item/{item_id}", None))
 
     def _pages(self, name: str, params: dict[str, str]) -> Iterator[list[Listing]]:
         url, query = f"{BASE_URL}/search", params
@@ -154,6 +157,35 @@ def _parse_card(card) -> Listing:
         condition=condition.get_text(strip=True) if condition else "",
         has_bids=card.select_one(".list-item__bidstate--has") is not None,
         outcome=_outcome(card),
+    )
+
+
+def parse_details(html: str) -> Details:
+    soup = BeautifulSoup(html, "html.parser")
+    description = soup.select_one(".auction-description__scroll")
+    if description is None:
+        raise ParseError("Artikelseite ohne Beschreibung")
+    for element in description(["script", "style"]):
+        element.decompose()
+
+    def text(selector: str) -> str:
+        element = soup.select_one(selector)
+        return " ".join(element.get_text(" ", strip=True).split()) if element else ""
+
+    facts = [
+        " ".join(pair.get_text(" ", strip=True).split())
+        for pair in soup.select(".item-details__pair")
+    ]
+    facts = [x for x in facts if x.startswith(("Zustand", "Versandkosten", "Artikelstandort"))]
+    shipping = next((x for x in facts if x.startswith("Versandkosten")), "")
+    score = text(".auction-seller__score").strip("()")
+    seller = [text(".auction-seller__head .badge"), text(".seller-positive-pct"),
+              f"{score} Bewertungen" if score else ""]
+    return Details(
+        description=" ".join(description.get_text(" ", strip=True).split()),
+        facts="; ".join(facts),
+        shipping=shipping.split("(")[0].strip(),
+        seller=", ".join(x for x in seller if x),
     )
 
 

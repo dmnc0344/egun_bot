@@ -50,3 +50,13 @@ class Market:
     min_sales: int = 3
     ending_within_minutes: int = 60
     exclude: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Details:
+    """Angaben von der Artikelseite."""
+
+    description: str
+    facts: str  # Zustand, Versandkosten, Standort
+    shipping: str = ""
+    seller: str = ""  # Art und Bewertung, bewusst ohne Namen

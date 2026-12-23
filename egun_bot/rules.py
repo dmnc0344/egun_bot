@@ -8,6 +8,7 @@ from .models import Listing, Search
 
 BUY_NOW = "buy_now"
 ENDING = "ending"
+FINAL = "final"  # zweite Meldung, unmittelbar vor dem Ende
 
 
 def matches(listing: Listing, search: Search, now: datetime) -> list[str]:

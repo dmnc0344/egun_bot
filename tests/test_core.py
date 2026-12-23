@@ -43,7 +43,7 @@ def test_word_filters_and_min_price():
 
 
 def make_bot(listings, send, path=":memory:"):
-    return Bot((SEARCH,), lambda s: listings, send, Store(path), clock=lambda: NOW)
+    return Bot((SEARCH,), lambda s: listings, lambda t, b: send(t), Store(path), clock=lambda: NOW)
 
 
 def test_no_duplicates_across_restart_but_price_drop_is_reported(tmp_path):
@@ -70,7 +70,7 @@ def test_failed_delivery_is_retried():
     out = []
     bot = make_bot([item(buy_now=Decimal(450))], broken)
     assert bot.run_once() == 0
-    bot.send = out.append
+    bot.send = lambda text, buttons: out.append(text)
     assert bot.run_once() == 1
 
 
@@ -81,7 +81,7 @@ def test_failing_search_warns_once_and_does_not_stop_others():
             raise RuntimeError("kaputt")
         return [item(buy_now=Decimal(1))]
     out = []
-    bot = Bot((SEARCH, good), fetch, out.append, Store(":memory:"), clock=lambda: NOW)
+    bot = Bot((SEARCH, good), fetch, lambda t, b: out.append(t), Store(":memory:"), clock=lambda: NOW)
     for _ in range(5):
         bot.run_once()
     assert len([m for m in out if m.startswith("Warnung")]) == 1
@@ -153,3 +153,27 @@ def test_telegram_waits_on_rate_limit():
     waits = []
     Telegram("t", "1", session=Session(), sleep=waits.append).send("x")
     assert waits == [7]
+
+
+def test_buttons_and_presses():
+    calls = []
+    replies = {"sendMessage": {}, "answerCallbackQuery": True, "getUpdates": [
+        {"update_id": 5, "callback_query": {
+            "id": "a", "data": "hide:1", "message": {"chat": {"id": 42}}}},
+        {"update_id": 6, "callback_query": {
+            "id": "b", "data": "hide:2", "message": {"chat": {"id": 666}}}},
+    ]}
+    class Session:
+        def post(self, url, json, timeout):
+            method = url.rsplit("/", 1)[1]
+            calls.append((method, json, timeout))
+            response = type("R", (), {"status_code": 200})()
+            response.json = lambda: {"ok": True, "result": replies[method]}
+            return response
+    telegram = Telegram("t", "42", session=Session())
+    telegram.send("x", (("Ausblenden", "hide:1"),))
+    assert calls[0][1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "hide:1"
+    assert telegram.presses(50) == ["hide:1"]  # fremder Chat wird ignoriert
+    assert calls[1][2] > 50  # Verbindung bleibt länger offen als die Wartezeit
+    telegram.presses(0)
+    assert calls[-1][0] == "answerCallbackQuery" and calls[-2][1]["offset"] == 7

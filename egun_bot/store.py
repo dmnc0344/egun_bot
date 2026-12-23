@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from .labels import Label
+from .labels import Check, Label
 
 KEEP_DAYS = 180
 
@@ -44,6 +44,16 @@ class Store:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS labels ("
             "spec TEXT, item_id TEXT, data TEXT, PRIMARY KEY (spec, item_id))"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS checks ("
+            "spec TEXT, item_id TEXT, data TEXT, PRIMARY KEY (spec, item_id))"
+        )
+        # Telegram erlaubt je Knopf nur 64 Byte. Der Knopf enthält deshalb nur die id.
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS models ("
+            "id INTEGER PRIMARY KEY, market TEXT, key TEXT, name TEXT, "
+            "hidden INTEGER DEFAULT 0, UNIQUE (market, key))"
         )
         self.db.commit()
 
@@ -108,6 +118,40 @@ class Store:
     def labels(self, spec: str) -> dict[str, Label]:
         rows = self.db.execute("SELECT item_id, data FROM labels WHERE spec=?", (spec,))
         return {item_id: Label(**json.loads(data)) for item_id, data in rows}
+
+    def add_check(self, spec: str, item_id: str, check: Check) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO checks VALUES (?, ?, ?)",
+                (spec, item_id, json.dumps(asdict(check))),
+            )
+
+    def check(self, spec: str, item_id: str) -> Check | None:
+        row = self.db.execute(
+            "SELECT data FROM checks WHERE spec=? AND item_id=?", (spec, item_id)
+        ).fetchone()
+        return Check(**json.loads(row[0])) if row else None
+
+    def model_id(self, market: str, key: str, name: str) -> int:
+        with self.db:
+            self.db.execute(
+                "INSERT OR IGNORE INTO models (market, key, name) VALUES (?, ?, ?)",
+                (market, key, name),
+            )
+        return self.db.execute(
+            "SELECT id FROM models WHERE market=? AND key=?", (market, key)
+        ).fetchone()[0]
+
+    def set_hidden(self, model_id: int, hidden: bool) -> str | None:
+        """Blendet ein Modell aus oder ein und gibt seinen Namen zurück."""
+        with self.db:
+            self.db.execute("UPDATE models SET hidden=? WHERE id=?", (hidden, model_id))
+        row = self.db.execute("SELECT name FROM models WHERE id=?", (model_id,)).fetchone()
+        return row[0] if row else None
+
+    def hidden(self, market: str) -> set[str]:
+        return {r[0] for r in self.db.execute(
+            "SELECT key FROM models WHERE market=? AND hidden=1", (market,))}
 
     def close(self) -> None:
         self.db.close()
