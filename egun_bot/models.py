@@ -18,6 +18,9 @@ class Listing:
     buy_now: Decimal | None = None  # Sofortkaufpreis
     ends_at: datetime | None = None  # immer mit Zeitzone
     permit: str = ""  # z. B. "EWB erforderlich"
+    condition: str = ""  # Zustandsangabe von eGun, z. B. "Neuware"
+    has_bids: bool = False
+    outcome: str = ""  # nur bei beendeten Angeboten: sold, unsold, negotiated
 
 
 @dataclass(frozen=True)
@@ -31,4 +34,19 @@ class Search:
     ending_within_minutes: int = 60
     min_price: Decimal | None = None
     must_contain: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Market:
+    """Eine Marktbeobachtung: Der übliche Preis wird aus Verkäufen ermittelt."""
+
+    name: str
+    query: str
+    wanted: str
+    max_price: Decimal | None = None
+    min_price: Decimal | None = None
+    discount_percent: int = 20
+    min_sales: int = 3
+    ending_within_minutes: int = 60
     exclude: tuple[str, ...] = ()

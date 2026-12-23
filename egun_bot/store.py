@@ -1,25 +1,55 @@
-"""Merkt sich in SQLite die jeweils letzte Meldung, auch über Neustarts hinweg."""
+"""Speichert in SQLite Meldungen, Preishistorie und Einordnungen des Sprachmodells."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from datetime import datetime, timedelta
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
+
+from .labels import Label
 
 KEEP_DAYS = 180
 
 
+@dataclass(frozen=True)
+class Ended:
+    """Ein Vergleichsangebot: verkauft oder nur zu diesem Preis angeboten."""
+
+    item_id: str
+    title: str
+    condition: str
+    price: Decimal
+    sold: bool
+    ended_at: datetime
+
+
 class Store:
-    def __init__(self, path: Path | str):
+    def __init__(self, path: Path | str, dry_run: bool = False):
+        self.dry_run = dry_run  # Meldungen weder prüfen noch merken
         self.db = sqlite3.connect(path)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS last_sent ("
             "search TEXT, item_id TEXT, reason TEXT, price TEXT, sent_at TEXT, "
             "PRIMARY KEY (search, item_id, reason))"
         )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS ended ("
+            "market TEXT, item_id TEXT, title TEXT, condition TEXT, price TEXT, "
+            "sold INTEGER, ended_at INTEGER, PRIMARY KEY (market, item_id))"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS labels ("
+            "spec TEXT, item_id TEXT, data TEXT, PRIMARY KEY (spec, item_id))"
+        )
         self.db.commit()
 
     def was_last_sent(self, search: str, item_id: str, reason: str, price: str) -> bool:
+        if self.dry_run:
+            return False
         row = self.db.execute(
             "SELECT 1 FROM last_sent WHERE search=? AND item_id=? AND reason=? AND price=?",
             (search, item_id, reason, price),
@@ -27,6 +57,8 @@ class Store:
         return row is not None
 
     def mark_sent(self, search: str, item_id: str, reason: str, price: str, now: datetime) -> None:
+        if self.dry_run:
+            return
         with self.db:
             self.db.execute(
                 "INSERT OR REPLACE INTO last_sent VALUES (?, ?, ?, ?, ?)",
@@ -39,6 +71,43 @@ class Store:
                 "DELETE FROM last_sent WHERE sent_at < ?",
                 ((now - timedelta(days=KEEP_DAYS)).isoformat(),),
             )
+
+    def add_ended(self, market: str, offers: Iterable[Ended]) -> None:
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO ended VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (market, o.item_id, o.title, o.condition, str(o.price), o.sold,
+                     int(o.ended_at.timestamp()))
+                    for o in offers
+                ],
+            )
+
+    def ended_ids(self, market: str) -> set[str]:
+        return {r[0] for r in self.db.execute(
+            "SELECT item_id FROM ended WHERE market=?", (market,))}
+
+    def ended(self, market: str, since: datetime) -> list[Ended]:
+        rows = self.db.execute(
+            "SELECT item_id, title, condition, price, sold, ended_at FROM ended "
+            "WHERE market=? AND ended_at>=? ORDER BY ended_at DESC",
+            (market, int(since.timestamp())),
+        )
+        return [
+            Ended(i, t, c, Decimal(p), bool(s), datetime.fromtimestamp(e, timezone.utc))
+            for i, t, c, p, s, e in rows
+        ]
+
+    def add_labels(self, spec: str, labels: dict[str, Label]) -> None:
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO labels VALUES (?, ?, ?)",
+                [(spec, i, json.dumps(asdict(label))) for i, label in labels.items()],
+            )
+
+    def labels(self, spec: str) -> dict[str, Label]:
+        rows = self.db.execute("SELECT item_id, data FROM labels WHERE spec=?", (spec,))
+        return {item_id: Label(**json.loads(data)) for item_id, data in rows}
 
     def close(self) -> None:
         self.db.close()

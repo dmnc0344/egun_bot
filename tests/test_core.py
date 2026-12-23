@@ -4,12 +4,13 @@ from decimal import Decimal
 import pytest
 import requests
 
-from egun_bot.bot import Bot, format_price
+from egun_bot.bot import Bot
 from egun_bot.config import ConfigError, load_config
 from egun_bot.models import Listing, Search
 from egun_bot.rules import BUY_NOW, ENDING, matches
 from egun_bot.store import Store
 from egun_bot.telegram import Telegram, TelegramError
+from egun_bot.text import format_price
 
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
 SEARCH = Search("Glas", "zielfernrohr", max_buy_now=Decimal(500), max_bid=Decimal(300))
@@ -104,6 +105,19 @@ def test_config_valid(tmp_path):
     cfg = load(tmp_path, VALID + "max_buy_now = 249.90\n")
     assert cfg.searches[0].max_buy_now == Decimal("249.90")
     assert cfg.database == tmp_path / "egun_bot.sqlite3"
+
+
+MARKET = '[[market]]\nname = "m"\nquery = "q"\nwanted = "Büchse"\n'
+
+
+def test_market_config(tmp_path):
+    cfg = load(tmp_path, MARKET)
+    assert (cfg.markets[0].discount_percent, cfg.markets[0].min_sales) == (20, 3)
+    for broken in ("[market]\nname = 'm'", MARKET + "discount_percent = 100",
+                   MARKET + "ending_within_minutes = 5", MARKET.replace("wanted", "wantd"),
+                   MARKET + MARKET, "interval_minutes = 10"):
+        with pytest.raises(ConfigError):
+            load(tmp_path, broken)
 
 
 @pytest.mark.parametrize("extra", [

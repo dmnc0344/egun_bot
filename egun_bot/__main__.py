@@ -7,11 +7,14 @@ import logging
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .bot import Bot
-from .config import ConfigError, load_config
+from .config import Config, ConfigError, load_config
 from .egun import EgunClient
+from .labels import ClaudeLabeler
+from .market import MarketWatch
 from .store import Store
 from .telegram import Telegram, TelegramError
 
@@ -34,6 +37,14 @@ def require_env(name: str) -> str:
     return value
 
 
+def market_watches(config: Config, client: EgunClient, store: Store) -> list[MarketWatch]:
+    if not config.markets:
+        return []
+    require_env("ANTHROPIC_API_KEY")
+    labeler = ClaudeLabeler(config.model)
+    return [MarketWatch(m, client, labeler, store, config.model) for m in config.markets]
+
+
 def run(args: argparse.Namespace) -> None:
     load_env(args.config.resolve().parent / ".env")
     if args.chat_id:
@@ -42,6 +53,14 @@ def run(args: argparse.Namespace) -> None:
             print(f"TELEGRAM_CHAT_ID={chat}   ({name})")
         if not chats:
             print("Keine Nachricht gefunden. Schreibe deinem Bot zuerst etwas in Telegram.")
+        return
+
+    if args.market:
+        config = load_config(args.config)
+        if not config.markets:
+            raise ConfigError("In der Konfiguration ist kein [[market]] definiert")
+        for watch in market_watches(config, EgunClient(), Store(config.database)):
+            print(watch.report(datetime.now(timezone.utc)), end="\n\n")
         return
 
     if args.dry_run:
@@ -53,8 +72,11 @@ def run(args: argparse.Namespace) -> None:
         return
 
     config = load_config(args.config)
-    store = Store(":memory:" if args.dry_run else config.database)
-    bot = Bot(config.searches, EgunClient().search, send, store)
+    # Der Probelauf nutzt dieselbe Datenbank, damit Einordnungen nicht doppelt bezahlt werden.
+    store = Store(config.database, dry_run=args.dry_run)
+    client = EgunClient()
+    bot = Bot(config.searches, client.search, send, store,
+              markets=market_watches(config, client, store))
     while True:
         log.info("Durchlauf beendet, %d Meldungen", bot.run_once())
         if args.once or args.dry_run:
@@ -68,7 +90,9 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="nur ein Durchlauf")
     mode.add_argument("--dry-run", action="store_true",
-                      help="ein Durchlauf, Meldungen nur anzeigen, nichts senden oder speichern")
+                      help="ein Durchlauf, Meldungen nur anzeigen statt senden")
+    mode.add_argument("--market", action="store_true",
+                      help="Marktübersicht mit üblichen Preisen je Modell anzeigen")
     mode.add_argument("--chat-id", action="store_true", help="eigene Telegram-Chat-ID anzeigen")
     mode.add_argument("--test-telegram", action="store_true", help="Testnachricht senden")
     args = parser.parse_args()

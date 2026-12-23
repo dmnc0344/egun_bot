@@ -12,10 +12,7 @@ ENDING = "ending"
 
 def matches(listing: Listing, search: Search, now: datetime) -> list[str]:
     """Gibt die Gründe zurück, aus denen eine Meldung fällig ist (oft keine)."""
-    title = listing.title.casefold()
-    if any(word.casefold() in title for word in search.exclude):
-        return []
-    if not all(word.casefold() in title for word in search.must_contain):
+    if not title_allowed(listing.title, search.must_contain, search.exclude):
         return []
     if listing.ends_at is not None and listing.ends_at <= now:
         return []
@@ -32,6 +29,13 @@ def matches(listing: Listing, search: Search, now: datetime) -> list[str]:
     ):
         reasons.append(ENDING)
     return reasons
+
+
+def title_allowed(title: str, must_contain: tuple[str, ...], exclude: tuple[str, ...]) -> bool:
+    title = title.casefold()
+    return all(w.casefold() in title for w in must_contain) and not any(
+        w.casefold() in title for w in exclude
+    )
 
 
 def _in_range(value, maximum, search: Search) -> bool:

@@ -9,6 +9,7 @@ import logging
 import math
 import re
 import time
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urljoin
@@ -16,7 +17,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from .models import Listing, Search
+from .models import Listing, Market, Search
 
 log = logging.getLogger("egun_bot")
 
@@ -40,19 +41,34 @@ class EgunClient:
         self._first_request = True
 
     def search(self, search: Search) -> list[Listing]:
-        found: dict[str, Listing] = {}
-        url, params = f"{BASE_URL}/search", search_params(search)
+        found: list[Listing] = []
+        for page in self._pages(search.name, search_params(search)):
+            found += page
+            if self._rest_is_irrelevant(search, page):
+                break
+        return _unique(found)
+
+    def running(self, market: Market) -> list[Listing]:
+        """Laufende Angebote. Ohne Preisfilter, weil sie auch als Vergleich dienen."""
+        params = _params(market.query, asdes="asc")
+        return _unique(x for page in self._pages(market.name, params) for x in page)
+
+    def ended(self, market: Market) -> Iterator[list[Listing]]:
+        """Beendete Angebote seitenweise, die neuesten zuerst."""
+        return self._pages(market.name, _params(market.query, asdes="desc", status="ended"))
+
+    def _pages(self, name: str, params: dict[str, str]) -> Iterator[list[Listing]]:
+        url, query = f"{BASE_URL}/search", params
         for _ in range(MAX_PAGES):
-            listings, next_url = parse_page(self._get(url, params))
-            found.update((listing.item_id, listing) for listing in listings)
-            if next_url is None or self._rest_is_irrelevant(search, listings):
-                return list(found.values())
-            url, params = next_url, None  # Der Weiter-Link enthält alle Parameter.
+            listings, next_url = parse_page(self._get(url, query))
+            yield listings
+            if next_url is None:
+                return
+            url, query = next_url, None  # Der Weiter-Link enthält alle Parameter.
         log.warning(
-            "Suche %r hat mehr als %d Treffer. Später endende Angebote werden nicht "
-            "geprüft. Bitte den Suchbegriff genauer fassen.", search.name, len(found),
+            "%r hat mehr als %d Treffer, der Rest wird nicht geprüft. "
+            "Bitte den Suchbegriff genauer fassen.", name, MAX_PAGES * 100,
         )
-        return list(found.values())
 
     def _rest_is_irrelevant(self, search: Search, listings: list[Listing]) -> bool:
         # Die Treffer sind nach Endzeit sortiert. Ohne Sofortkauf-Grenze sind
@@ -74,14 +90,16 @@ class EgunClient:
 
 def search_params(search: Search) -> dict[str, str]:
     limit = max(p for p in (search.max_buy_now, search.max_bid) if p is not None)
-    return {
-        "query": search.query,
-        # Grobe Vorauswahl durch eGun, die genaue Prüfung erfolgt in rules.py.
-        "maxprice": str(math.ceil(limit)),
-        "order": "ends",
-        "asdes": "asc",
-        "per": "100",
-    }
+    # Grobe Vorauswahl durch eGun, die genaue Prüfung erfolgt in rules.py.
+    return _params(search.query, asdes="asc", maxprice=str(math.ceil(limit)))
+
+
+def _params(query: str, **extra: str) -> dict[str, str]:
+    return {"query": query, "order": "ends", "per": "100", **extra}
+
+
+def _unique(listings) -> list[Listing]:
+    return list({x.item_id: x for x in listings}.values())
 
 
 def parse_page(html: str) -> tuple[list[Listing], str | None]:
@@ -120,6 +138,7 @@ def _parse_card(card) -> Listing:
     else:  # "Startpreis" oder "Aktuelles Gebot", optional mit Sofortkauf
         extra = card.select_one(".list-item__buynow")
         bid, buy_now = price, parse_price(extra.get_text()) if extra else None
+    condition = card.select_one(".badge--condition")
     return Listing(
         item_id=item_id,
         title=" ".join(card.select_one(".list-item__title-text").get_text().split()),
@@ -132,7 +151,22 @@ def _parse_card(card) -> Listing:
         permit=" / ".join(
             dict.fromkeys(b["title"] for b in card.select(".badge--legal[title]"))
         ),
+        condition=condition.get_text(strip=True) if condition else "",
+        has_bids=card.select_one(".list-item__bidstate--has") is not None,
+        outcome=_outcome(card),
     )
+
+
+def _outcome(card) -> str:
+    element = card.select_one(".list-item__outcome")
+    if element is None:
+        return ""
+    text = element.get_text(strip=True)
+    if text.startswith("nicht"):
+        return "unsold"
+    if card.select_one(".list-item__haggle"):  # "oder Preisvorschlag"
+        return "negotiated"
+    return "sold"  # "verkauft" oder "teilweise verkauft"
 
 
 def parse_price(text: str) -> Decimal:
