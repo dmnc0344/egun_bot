@@ -1,0 +1,17 @@
+# Vorlage: nach config.toml kopieren und anpassen.
+# Preise ohne Anführungszeichen, mit Punkt als Dezimalzeichen: 249.90
+
+interval_minutes = 10            # Abstand zwischen zwei Durchläufen, mindestens 5
+database = "egun_bot.sqlite3"    # merkt sich bereits gesendete Meldungen
+
+[[search]]
+name = "Zielfernrohr 3-12x56"    # frei wählbar, erscheint in der Meldung
+query = "zielfernrohr 3-12x56"   # Suchbegriff bei eGun
+max_buy_now = 600                # Sofortkauf bis zu diesem Preis sofort melden
+max_bid = 400                    # Auktion melden, wenn das Gebot kurz vor Ende höchstens so hoch ist
+ending_within_minutes = 60       # was "kurz vor Ende" bedeutet
+min_price = 50                   # billigere Angebote (meist Zubehör) ignorieren
+exclude = ["defekt", "attrappe"]   # Titel mit diesen Wortteilen ignorieren
+# must_contain = ["56"]          # Titel muss alle diese Wortteile enthalten
+
+# Für jede weitere Suche einen eigenen [[search]]-Block anlegen.

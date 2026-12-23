@@ -1,0 +1,18 @@
+# Annahme: Benutzer "pi", Projekt in /home/pi/egun_bot. Sonst beide Werte anpassen.
+[Unit]
+Description=eGun-Beobachter mit Telegram-Meldung
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/egun_bot
+ExecStart=/home/pi/egun_bot/.venv/bin/python -m egun_bot
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
